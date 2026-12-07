@@ -12,11 +12,11 @@ Before proxying the request to an API upstream of Kong, this plugin will send a 
 
 Clone this repo
 
-<code>
+<pre>
 $ git clone https://github.com/axiomatics/kong-axiomatics-plugin
 $ cd kong-axiomatics-plugin
 $ luarocks make *.rockspec
-</code>
+</pre>
 
 You will also have to add the kong-axiomatics-plugin in your configuration file.
 If you are starting from the default kong.conf file uncomment the plugins key and add this one
