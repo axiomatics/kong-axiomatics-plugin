@@ -1,18 +1,15 @@
-FROM kong:0.13
+# Kong Gateway (open source) with the Axiomatics plugin installed and enabled.
+#   docker build -t kong-axiomatics .
+# Settings go in Kong's configuration as usual (declarative kong.yml or the Admin API); see
+# examples/ for a quickstart. KONG_VERSION picks the base image.
+ARG KONG_VERSION=3.9.4
+FROM kong:${KONG_VERSION}
 
-RUN apk update && apk upgrade && \
-    apk add --no-cache bash git openssh && \
-    apk add --no-cache curl && \
-    apk add --no-cache gcc musl-dev && \
-    apk add --no-cache openssl && \
-    apk add --no-cache openssl-dev && \
-    rm -rf /var/cache/apk/*
+USER root
+COPY kong-plugin-axiomatics-authz-*.rockspec /tmp/axio/
+COPY kong /tmp/axio/kong
+RUN cd /tmp/axio && luarocks make kong-plugin-axiomatics-authz-*.rockspec && rm -rf /tmp/axio
+USER kong
 
-RUN git clone https://github.com/ioannis-iordanidis/kong-axiomatics-plugin.git /tmp/kap \
-&& cd /tmp/kap \
-&& git checkout master \
-&& mv /tmp/kap/kong/plugins/kong-axiomatics-plugin /usr/local/share/lua/5.1/kong/plugins/kong-axiomatics-plugin
-
-ENV KONG_CUSTOM_PLUGINS=kong-axiomatics-plugin
-
-CMD ["/usr/local/openresty/nginx/sbin/nginx", "-c", "/usr/local/kong/nginx.conf", "-p", "/usr/local/kong/"]
+ENV KONG_PLUGINS=bundled,axiomatics-authz \
+    KONG_NGINX_HTTP_CLIENT_BODY_BUFFER_SIZE=1m

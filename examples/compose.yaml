@@ -1,0 +1,30 @@
+# Quickstart: Kong with the Axiomatics plugin (built from ../Dockerfile), DB-less, in front of a test
+# API (httpbin). ADS is not included: it needs an Axiomatics licence; point kong.yml at yours.
+#
+#   cp example.env .env        # then edit .env and kong.yml
+#   docker compose up --build
+#   ./smoke-test.sh            # Kong runs the plugin; calls without a valid token are refused
+#
+# For trying it out only: the Admin API is published on localhost, logs are verbose.
+name: kong-axiomatics-quickstart
+services:
+  kong:
+    build: ..
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+    env_file: [example.env, { path: .env, required: false }]   # .env (yours) overrides
+    extra_hosts: ["host.docker.internal:host-gateway"]   # reach an ADS running on this machine
+    volumes: ["./kong.yml:/kong/kong.yml:ro"]
+    ports: ["127.0.0.1:8000:8000", "127.0.0.1:8001:8001"]
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 5s
+      retries: 20
+  httpbin:
+    image: mccutchen/go-httpbin:v2.15.0

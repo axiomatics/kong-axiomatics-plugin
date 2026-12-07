@@ -1,2 +1,15 @@
-# macOS files
+# macOS and editors
 .DS_Store
+.idea/
+.vscode/
+*.swp
+# LuaRocks and Lua build output
+*.rock
+*.src.rock
+lua_modules/
+.luarocks/
+luacov.*.out
+# Local secrets
+.env
+*.env
+!examples/example.env

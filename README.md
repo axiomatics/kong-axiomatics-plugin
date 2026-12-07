@@ -1,139 +1,161 @@
-# Kong Axiomatics
+# kong-plugin-axiomatics-authz
 
-A plugin that integrates Kong with an Axiomatics PDP endpoint.
+[![ci](https://github.com/axiomatics/kong-axiomatics-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/axiomatics/kong-axiomatics-plugin/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![release](https://img.shields.io/github/v/release/axiomatics/kong-axiomatics-plugin)](https://github.com/axiomatics/kong-axiomatics-plugin/releases)
 
-## Description
+Axiomatics authorization for Kong Gateway, for AI traffic and plain REST APIs. Before every MCP tool
+call, A2A call, model call and API call, the plugin asks [Axiomatics ADS](https://www.axiomatics.com/)
+whether it may proceed; it removes the tools a caller may not see from MCP `tools/list` and from the
+tools offered to a model, and hands retrieval (RAG) tools the caller's document filter.
 
-Before proxying the request to an API upstream of Kong, this plugin will send a XACML JSON POST request to an Axiomatics PDP endpoint and based on the response determine whether to proceed or return.
+Version 2 replaces `kong-axiomatics-plugin` 0.1 (plain API calls only), and covers everything it
+did: [MIGRATION.md](MIGRATION.md).
 
-## Installation
+```mermaid
+sequenceDiagram
+    participant C as Caller (app or agent)
+    participant K as Kong + axiomatics-authz
+    participant ADS as Axiomatics ADS (PDP)
+    participant U as Upstream (API, MCP server, agent, model)
+    C->>K: request + Bearer token
+    K->>K: verify the token (issuer, audience, JWKS)
+    K->>ADS: XACML JSON: who (user, agent, scopes), what (action), on what (API call, tool, agent, model)
+    ADS-->>K: Permit / Deny
+    alt Permit
+        K->>U: forwarded (tools/list: only the permitted tools)
+        U-->>C: answer
+    else anything else
+        K-->>C: deny (403, or the protocol's own deny form)
+    end
+```
 
-### With a local instance of Kong
+## Try it
 
-Clone this repo
+```bash
+docker build -t kong-axiomatics .                       # Kong 3.9.4 with the plugin enabled
+cd examples && cp example.env .env                       # then set your ADS and identity provider in kong.yml and .env
+docker compose up --build                                # Kong on localhost:8000, a test API behind /records
+./smoke-test.sh                                          # the plugin runs; calls without a valid token get 401
+```
 
-<pre>
-$ git clone https://github.com/axiomatics/kong-axiomatics-plugin
-$ cd kong-axiomatics-plugin
-$ luarocks make *.rockspec
-</pre>
+ADS isn't part of the quickstart (it needs an Axiomatics licence): point `pdp_url` at yours.
+`examples/admin-api.sh` does the same setup through Kong's Admin API, for Kong with a database.
 
-You will also have to add the kong-axiomatics-plugin in your configuration file.
-If you are starting from the default kong.conf file uncomment the plugins key and add this one
+- **Kong:** open-source 3.9+, Kong Enterprise and Konnect (two files, public PDK only; Enterprise
+  and Konnect not yet tested).
+- **Needs:** an ADS (XACML JSON `/authorize`, and `/authorization/constraints` for RAG) and callers
+  with a JWT (RS256) from an issuer with a JWKS.
+- **Settings, defaults and assumptions:** [connector-settings.md](docs/spec/connector-settings.md),
+  the same for every Axiomatics gateway plugin. What ADS receives:
+  [attribute-model.md](docs/spec/attribute-model.md).
 
-<pre>
-  plugins = bundled, kong-axiomatics-plugin
-</pre>
+## Install
 
-Restart Kong using this configuration file and you're ready to go
+```bash
+luarocks install kong-plugin-axiomatics-authz        # or copy kong/plugins/axiomatics-authz/ to Kong's Lua path
+export KONG_PLUGINS=bundled,axiomatics-authz          # then restart Kong
+```
 
-<pre>
-  kong stop
-  kong start -c /etc/kong/kong.conf
-</pre>
+## Configure
 
-### With docker
+Configure it once, globally, and let services opt in by tag (declarative config):
 
-Start Kong
+```yaml
+services:
+  - name: bank-mcp                     # an MCP server
+    url: http://mcp-server:8000/mcp
+    tags: [axiomatics-mcp]
+    routes: [{ name: bank-mcp, paths: [/mcp] }]
+  - name: billing-agent                # an A2A agent: the service's name is the agent_name
+    url: http://billing:8001
+    tags: [axiomatics-a2a]
+    routes: [{ name: billing, paths: [/billing] }]
+  - name: orders                       # a plain REST API: one api_invocation decision per request
+    url: http://orders:8080
+    tags: [axiomatics-api]
+    routes:                            # a regex path with named groups is a route template:
+      - { name: order, paths: ["~/orders/(?<id>[^/]+)$"], strip_path: false }   # route /orders/{id}, path_id
+  - name: status-page                  # untagged: not touched by the plugin
+    url: http://status:8080
 
-<pre>
-  docker-compose up -d
-</pre>
+plugins:
+  - name: axiomatics-authz
+    config:
+      service_tag: axiomatics
+      pdp_url: https://ads.internal:8080
+      pdp_auth: basic
+      pdp_username: kong
+      pdp_password: "{vault://env/ads-password}"
+      issuer: [https://login.example.com/]
+      audiences: [api://bank]
+      retrieval_tools: [search_docs]        # tools that get the document filter (RAG)
+      integer_arguments: [long_task.seconds] # other numbers are sent as double
+      api_query_parameters: [region]         # API calls: sent as query_region
+      api_body_fields: [order.total]         # API calls: sent as body_order_total
+      api_actions: { GET: view }             # API calls: method sent as "view" for GET
+```
 
-Check the log and make sure that Kong has started
-<pre>
-  docker-compose logs -f kong
-</pre>
+`axiomatics-llm` tags an OpenAI-compatible model API, `axiomatics-api` a plain REST API; plain
+`axiomatics` lets the plugin recognise each request's kind (MCP, A2A or model call; add `api` to
+`modes` for everything else). What an API call sends to ADS: `method`, `api_name` (the service's
+name), `route`, `path` and only the path, query, header and body values you list
+([attribute model section 9](docs/spec/attribute-model.md#9-plain-api-calls-v12)); credentials
+never. A plugin instance on one service replaces the global one entirely (Kong doesn't
+merge them): use it only for exceptions. Entra ID tokens: `identity_preset: entra`.
 
-Add the Axiomatics plug-in
-<pre>
-  ./addCustomPlugin.sh
-</pre>
+## What callers see
 
-Create a sample service
-<pre>
-  ./createExampleService.sh
-</pre>
+| Call | Allowed | Denied |
+|---|---|---|
+| MCP `tools/call` | proxied (RAG tools: with the document filter in `params._meta`) | HTTP 200, a tool result with `isError: true` and `_meta["axiomatics.com/decision"]` |
+| MCP `tools/list` | the permitted tools | (the tool is missing) |
+| A2A | proxied | HTTP 200, JSON-RPC error -32001 |
+| Model API | proxied, without the tools the caller may not offer the model | HTTP 403, OpenAI error format |
+| Plain API call (`api` mode) | proxied | HTTP 403, `{"error": "forbidden", "decision": "Deny"}` (or `NotApplicable`, `Indeterminate`) |
+| No or invalid token | | HTTP 401 |
 
-Stop Kong as well as remove Docker volume to be able to start from scratch
+Anything but Permit is a deny, including a Permit with obligations, an unreachable ADS and a
+timeout.
 
-<pre>
-  docker-compose down -v
-</pre>
+## Logs
 
-## Configuration
+Each request's log entry gets an `axiomatics` field (`decision_log`: `decisions` by default, `full`
+for the exact ADS requests and answers, `off`), shipped by Kong's log plugins (`http-log`,
+`file-log`, ...). No extra response headers.
 
-<table>
-  <thead>
-    <tr>
-      <th>Form Parameter</th>
-      <th>Required</th>
-      <th>Default</th>
-      <th>Description</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>config.pdp_url</code></td>
-      <td>yes</td>
-      <td></td>
-      <td>The URL to which the plugin will make a JSON <code>POST</code> request before proxying the original request.</td>
-    </tr>
-    <tr>
-      <td><code>config.token_header_name</code></td>
-      <td>yes</td>
-      <td>Authorization</td>
-      <td>The name of the header that carries the JWT</td>
-    </tr>
-    <tr>
-      <td><code>config.claims_to_include</code></td>
-      <td>no</td>
-      <td></td>
-      <td>A list of strings that correspond to the claims we are interested in forwarding to the PDP from the JWT</td>
-    </tr>
-    <tr>
-      <td><code>config.pdp_username</code></td>
-      <td>yes</td>
-      <td></td>
-      <td>The user that is allowed to send a request to the PDP</td>
-    </tr>
-    <tr>
-      <td><code>config.pdp_password</code></td>
-      <td>yes</td>
-      <td></td>
-      <td>The password for the PDP user</td>
-    </tr>
-    <tr>
-      <td><code>config.url_parameter_matching</code></td>
-      <td>no</td>
-      <td></td>
-      <td></td>
-    </tr>
-    <tr>
-      <td><code>config.url_parameter_key</code></td>
-      <td>no</td>
-      <td></td>
-      <td></td>
-    </tr>
-  </tbody>
-</table>
+## Security considerations
 
-## Author
-Initial author: Ioannis Iordanidis </br>
-Continued work by: Jonas Iggbom
+- **Fail closed:** anything but Permit is a deny, including NotApplicable, an unreachable or slow
+  ADS (`timeout_ms`, 5 s) and a Permit with obligations (the plugin carries out none).
+- **Tokens are verified here** (RS256 against the issuer's JWKS, issuer, audience, expiry); set
+  `allowed_clients` to accept known agents only. Other algorithms and token introspection are not
+  supported.
+- **ADS connection:** TLS is verified against Kong's trusted certificates
+  (`lua_ssl_trusted_certificate`); use `https` for `pdp_url`, keep `pdp_password` and other secrets
+  in a Kong vault (`{vault://...}`), and prefer `client_credentials` or client certificates over a
+  shared password where ADS supports them.
+- **What leaves Kong:** only what the attribute model and your settings list (no request bodies,
+  headers or query strings unless listed; `Authorization`, `Proxy-Authorization` and `Cookie`
+  never). `decision_log: full` writes ADS requests, which contain user ids, to Kong's logs: use it
+  for debugging, not by default.
+- **Request bodies** must fit in memory to be read (`KONG_NGINX_HTTP_CLIENT_BODY_BUFFER_SIZE`, 1m
+  in the Docker image). A larger body can't be read: an MCP, A2A or model request is then refused
+  (400), an API call is decided without its body fields.
+- The assumptions every Axiomatics connector makes are in
+  [connector-settings.md](docs/spec/connector-settings.md#assumptions). Report vulnerabilities as
+  [SECURITY.md](SECURITY.md) describes.
 
-## License
-<pre>
-  The MIT License (MIT)
-  =====================
+## Development
 
-  Copyright (c) 2019 Ioannis P. Iordanidis
+Unit tests: `./test.sh` (resty inside the Kong image; Docker only). Lint: `luacheck kong spec`.
+How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+End-to-end scenarios and conformance against the shared spec run in Axiomatics' connectors
+repository on a local Kong, ADS and test servers (55/55 and 40 pass, 0 fail, 8 not applicable at
+2.0.0).
 
-  The software is provided "as is", without warranty of any kind, express or
-  implied, including but not limited to the warranties of merchantability,
-  fitness for a particular purpose and noninfringement. In no event shall the
-  authors or copyright holders be liable for any claim, damages or other
-  liability, whether in an action of contract, tort or otherwise, arising from,
-  out of or in connection with the software or the use or other dealings in
-  the software.
-</pre>
+## Credits and license
+
+Apache License 2.0 ([LICENSE](LICENSE)). Version 0.1 of this repository was written by Ioannis
+Iordanidis, with later work by Jonas Iggbom.
+More about Axiomatics: [axiomatics.com](https://www.axiomatics.com/).

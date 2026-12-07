@@ -1,0 +1,46 @@
+# CI for the plugin's own repository (copied there by tools/release/split.sh kong): lint, unit tests
+# on the supported Kong versions, the LuaRocks package, and the Docker image with the quickstart's
+# smoke test (Kong loads the plugin and refuses calls without a valid token; no ADS needed). End-to-end tests against ADS run in
+# Axiomatics' connectors repository (they need an ADS licence).
+name: ci
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: docker run --rm -v "$PWD:/src" -w /src pipelinecomponents/luacheck@sha256:91ec3db2100809f8c744e4782a65756b83bced3205dee7e845c4c1c1053f8611 luacheck kong spec
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        kong: ["3.9.4"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: ./test.sh
+        env:
+          KONG_VERSION: ${{ matrix.kong }}
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: |
+          docker run --rm -u root -v "$PWD:/src:ro" --entrypoint sh kong:3.9.4 -c \
+            'cp -r /src /tmp/p && cd /tmp/p && luarocks lint *.rockspec && luarocks make *.rockspec >/dev/null && echo installs'
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: docker build -t kong-axiomatics .
+      - run: docker compose up -d --build --wait
+        working-directory: examples
+      - run: ./smoke-test.sh
+        working-directory: examples
+      - if: always()
+        run: docker compose logs kong; docker compose down
+        working-directory: examples

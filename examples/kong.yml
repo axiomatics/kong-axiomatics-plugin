@@ -1,0 +1,30 @@
+# Quickstart configuration (DB-less Kong): one plain REST API and one MCP server, both checked by
+# Axiomatics ADS. Edit the four values marked EDIT, then: docker compose up --build (see README.md).
+_format_version: "3.0"
+
+services:
+  - name: records                  # a plain REST API: one api_invocation decision per request
+    url: http://httpbin:8080/anything
+    tags: [axiomatics-api]
+    routes:
+      # A regex path with named groups is a route template: route=/records/{record_id}, path_record_id
+      - { name: record, paths: ["~/records/(?<record_id>[^/]+)$"], strip_path: false }
+      - { name: records, paths: [/records], strip_path: false }
+  - name: docs-mcp                 # an MCP server (Streamable HTTP): tool calls and tool lists are checked
+    url: http://mcp-server:8000/mcp   # EDIT: your MCP server, or remove this service
+    tags: [axiomatics-mcp]
+    routes: [{ name: docs-mcp, paths: [/mcp] }]
+
+plugins:
+  - name: axiomatics-authz
+    config:
+      service_tag: axiomatics      # only services tagged axiomatics or axiomatics-<mode> are checked
+      pdp_url: http://host.docker.internal:8080     # EDIT: your ADS base URL
+      pdp_auth: basic
+      pdp_username: kong                            # EDIT: an ADS user
+      pdp_password: "{vault://env/pdp-password}"    # from PDP_PASSWORD in example.env
+      issuer: [https://login.example.com/]          # EDIT: your identity provider (its JWKS is discovered)
+      audiences: [api://records]                    # EDIT: the audience of your API's tokens
+      api_query_parameters: [id]                    # API calls: sent as query_id
+      api_actions: { GET: view, POST: create, DELETE: delete }
+      decision_log: decisions
