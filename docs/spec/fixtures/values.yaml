@@ -1,0 +1,54 @@
+# Section 4: the value guard - what is dropped. Every case is a tools/call of `t` by the same caller.
+x-subject: &subj {agent_id: [string, [agent-a]]}
+x-claims: &claims {sub: agent-a, client_id: agent-a}
+x-invoke: &invoke {name: [string, [tool_invocation]]}
+x-tool: &tool {tool_name: [string, [t]]}
+
+cases:
+  - id: val-null-dropped
+    title: "null is dropped"
+    input: {profile: rfc9068, claims: *claims, kind: mcp-call, message: {jsonrpc: "2.0", id: 1, method: tools/call, params: {name: t, arguments: {note: null, a: x}}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [t]], a: [string, [x]]}}
+
+  - id: val-object-dropped
+    title: objects are dropped
+    input: {profile: rfc9068, claims: *claims, kind: mcp-call, message: {jsonrpc: "2.0", id: 2, method: tools/call, params: {name: t, arguments: {filter: {dept: hr}, a: x}}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [t]], a: [string, [x]]}}
+
+  - id: val-nested-list-dropped
+    title: nested lists are dropped
+    input: {profile: rfc9068, claims: *claims, kind: mcp-call, message: {jsonrpc: "2.0", id: 3, method: tools/call, params: {name: t, arguments: {grid: [[1, 2], [3]]}}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: *tool}
+
+  - id: val-mixed-list-dropped
+    title: lists mixing kinds are dropped
+    input: {profile: rfc9068, claims: *claims, kind: mcp-call, message: {jsonrpc: "2.0", id: 4, method: tools/call, params: {name: t, arguments: {ids: [1, two]}}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: *tool}
+
+  - id: val-int-double-list-double
+    title: integers and doubles mixed in one list are all numbers - sent as doubles
+    input: {profile: rfc9068, claims: *claims, kind: mcp-call, message: {jsonrpc: "2.0", id: 5, method: tools/call, params: {name: t, arguments: {amounts: [1, 2.5]}}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [t]], amounts: [double, [1.0, 2.5]]}}
+
+  - id: val-int-double-list-with-schema
+    title: the same list with a schema typing it as number is sent as doubles
+    input: {profile: rfc9068, claims: *claims, kind: mcp-call, schema: {amounts: number}, message: {jsonrpc: "2.0", id: 6, method: tools/call, params: {name: t, arguments: {amounts: [1, 2.5]}}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [t]], amounts: [double, [1.0, 2.5]]}}
+
+  - id: val-empty-list-dropped
+    title: empty lists are dropped
+    input: {profile: rfc9068, claims: *claims, kind: mcp-call, message: {jsonrpc: "2.0", id: 7, method: tools/call, params: {name: t, arguments: {tags: []}}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: *tool}
+
+  - id: val-schema-number-on-string
+    title: a schema can't turn a string into a number - the JSON value is used as is
+    input: {profile: rfc9068, claims: *claims, kind: mcp-call, schema: {amount: number}, message: {jsonrpc: "2.0", id: 8, method: tools/call, params: {name: t, arguments: {amount: "40"}}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [t]], amount: [string, ["40"]]}}

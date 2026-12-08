@@ -1,0 +1,69 @@
+# Attribute model v1: machine-readable form of attribute-model.md. The reference implementation
+# (reference/axio_spec) reads the names from here.
+version: 1
+date: 2026-10-16
+
+categories:
+  subject: urn:oasis:names:tc:xacml:1.0:subject-category:access-subject
+  action: urn:oasis:names:tc:xacml:3.0:attribute-category:action
+  resource: urn:oasis:names:tc:xacml:3.0:attribute-category:resource
+  environment: urn:oasis:names:tc:xacml:3.0:attribute-category:environment
+
+datatypes:
+  string: http://www.w3.org/2001/XMLSchema#string
+  integer: http://www.w3.org/2001/XMLSchema#integer
+  double: http://www.w3.org/2001/XMLSchema#double
+  boolean: http://www.w3.org/2001/XMLSchema#boolean
+
+action_attribute: name
+
+points:
+  tool_visibility: {identifier: tool_name, arguments: false, batch: true}
+  tool_invocation: {identifier: tool_name, arguments: true, batch: true}
+  post_invocation: {identifier: tool_name, arguments: true, batch: true}
+  a2a_invocation: {identifier: agent_name, arguments: false, extra: [method, skill]}
+  llm_invocation: {identifier: model, arguments: false}
+  retrieval: {caq: true}
+  api_invocation: {identifier: api_name, arguments: false, extra: [route, path], action_extra: [method]}
+
+subject:
+  user_id: the end user; only when the token was issued for a user
+  agent_id: the client application / agent
+  actor_id: outermost act.sub
+  scopes: list of granted scopes
+
+environment:
+  transaction_id: txn claim
+
+identity_profiles:
+  rfc9068:
+    user_present: "sub and sub != client_id"
+    user_id: sub
+    agent_id: client_id
+    scopes: [scope, scp]
+  entra:
+    user_present: "scp"
+    user_id: oid
+    agent_id: [azp, appid]
+    scopes: [scp]
+
+a2a_skill_keys: [skill, skillId, skill_id]
+
+# Section 9: plain API calls. Names that come from the API get a prefix.
+mcp_method_prefixes: [tools, resources, prompts, notifications, completion, logging, roots, sampling, elicitation, server, subscriptions]
+api_prefixes: {path_parameter: path_, query_parameter: query_, header: header_, body_field: body_}
+api_never_sent_headers: [authorization, proxy-authorization, cookie]
+
+schema_typing:
+  number: double
+  integer: integer
+  boolean: boolean
+
+value_guard:
+  drop: [null, object, nested_list, mixed_kind_list, empty_list, non_finite]
+
+caq:
+  pdpDecisionSet: [PERMIT]
+  excludeIndeterminate: false
+  contextType: NONE
+  mcp_meta_key: axiomatics.com/constraint

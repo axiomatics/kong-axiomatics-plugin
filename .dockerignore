@@ -1,0 +1,3 @@
+*
+!kong
+!kong-plugin-axiomatics-authz-*.rockspec

@@ -1,0 +1,37 @@
+# The records demo: Kong with the Axiomatics plugin, ADS (your jar and licence), a records API and a
+# demo token issuer. See README.md.
+#
+#   cp example.env .env; cp <your ADS 26.x jar> ads/access-decision-service.jar; cp <licence> ads/license/ads.license
+#   docker compose up -d --build --wait && ./demo.sh
+name: kong-records-demo
+services:
+  kong:
+    build: { context: ../.., args: { KONG_IMAGE: "${KONG_IMAGE:-kong:3.9.4}" } }
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+    env_file: [example.env, { path: .env, required: false }]
+    volumes: ["./kong.yml:/kong/kong.yml:ro"]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: { ads: { condition: service_healthy }, issuer: { condition: service_started } }
+    healthcheck: { test: ["CMD", "kong", "health"], interval: 5s, retries: 20 }
+  ads:
+    build: ./ads
+    env_file: [example.env, { path: .env, required: false }]
+    volumes: ["./ads/license:/opt/ads/license:ro"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", ":> /dev/tcp/localhost/8080"]
+      interval: 5s
+      retries: 30
+  records:
+    build: ./backend
+    command: [records]
+  issuer:
+    build: ./backend
+    command: [issuer]
+    user: root                     # writes the tokens into ./tokens
+    volumes: ["./tokens:/tokens"]

@@ -1,0 +1,30 @@
+# The records demo: one API, a protected and an unprotected route. The plugin sits on the protected
+# route only and sends the attribute names the demo's ADS domain uses (kong-axiomatics-plugin style).
+_format_version: "3.0"
+
+services:
+  - name: records
+    url: http://records:8080/record
+
+routes:
+  - { name: protected, service: records, paths: [/protected/record] }
+  - { name: unprotected, service: records, paths: [/unprotected/record] }
+
+plugins:
+  - name: axiomatics-authz
+    route: protected
+    config:
+      modes: [api]
+      pdp_url: http://ads:8080
+      pdp_auth: basic
+      pdp_username: ads-user
+      pdp_password: "{vault://env/ads-password}"     # ADS_PASSWORD in .env
+      issuer: [http://issuer:8080]                    # the demo issuer (keys discovered from it)
+      audiences: [records-api]
+      token_attribute: user.jwt                       # ADS reads role and department from the token itself
+      api_query_parameters: [id]
+      attribute_names:
+        method: api.method
+        path: api.path
+        query_id: record.recordId
+      decision_log: full                              # demo: ADS requests in Kong's log (the token redacted)
