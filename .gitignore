@@ -12,4 +12,4 @@ luacov.*.out
 # Local secrets
 .env
 *.env
-!examples/example.env
+!example.env

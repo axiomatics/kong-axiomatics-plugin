@@ -60,6 +60,9 @@ return {
           { scope_claims = strings({ "scope", "scp" }) },
           { user_requires_claim = { type = "string" } },
           { extra_claims = { type = "map", keys = { type = "string" }, values = { type = "string" }, default = {} } },
+          -- Also send the verified token itself as this subject attribute (e.g. "user.jwt"), for ADS
+          -- domains that read claims with ADS's JWT parser connector. Off by default: it is a credential.
+          { token_attribute = { type = "string" } },
 
           -- Names sent to ADS: only the ones to change (defaults: spec/attribute-model.md).
           { attribute_names = { type = "map", keys = { type = "string" }, values = { type = "string" }, default = {} } },

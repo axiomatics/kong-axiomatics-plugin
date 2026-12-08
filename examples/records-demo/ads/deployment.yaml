@@ -1,0 +1,20 @@
+# ADS settings for the demo. The licence is mounted from ads/license/ (git-ignored).
+license: file:/opt/ads/license/ads.license
+
+domain:
+  path: ./domain.yaml
+
+server:
+  port: 8080
+
+authentication:
+  enabled: true
+
+spring:
+  security:
+    user:
+      name: ads-user
+      password: ${ADS_PASSWORD}
+
+identity:
+  constant: kong-records-demo

@@ -13,7 +13,7 @@ description = {
   detailed = [[
     Asks Axiomatics ADS before every MCP tool call, A2A call, model call and plain API call; filters MCP tools/list
     and the tools offered to a model; hands retrieval (RAG) tools the caller's document filter.
-    Validates the caller's JWT itself (JWKS). Open-source Kong 3.9+, Kong Enterprise, Konnect.
+    Validates the caller's JWT itself (JWKS). Kong 3.4+, open source and Enterprise.
   ]],
   homepage = "https://github.com/axiomatics/kong-axiomatics-plugin",
   license = "Apache-2.0",

@@ -83,6 +83,8 @@ Where the claims come from differs per gateway:
   [Assumptions](#assumptions)), `require_typ` (off: few identity providers set `at+jwt` yet).
   Optional `allowed_clients`: only these agents get in. `token_header` (`Authorization`): the header
   that carries `Bearer <token>` (the old `kong-axiomatics-plugin`'s `token_header_name`).
+  `token_attribute` (none): also send the verified token as this subject attribute (e.g. `user.jwt`),
+  for ADS domains that read claims with ADS's JWT parser connector; redacted in the decision log.
 - **Gravitee** takes the claims its plan validated (JWT plan with claims extraction). The plan does
   the signature, expiry, issuer and audience checks.
 - **AWS AgentCore** reads the claims of the bearer token the gateway's inbound authorizer checked

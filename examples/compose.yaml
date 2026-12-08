@@ -9,7 +9,7 @@
 name: kong-axiomatics-quickstart
 services:
   kong:
-    build: ..
+    build: { context: .., args: { KONG_IMAGE: "${KONG_IMAGE:-kong:3.9.4}" } }   # KONG_IMAGE=kong/kong-gateway:3.7.1.4: Kong Enterprise
     environment:
       KONG_DATABASE: "off"
       KONG_DECLARATIVE_CONFIG: /kong/kong.yml

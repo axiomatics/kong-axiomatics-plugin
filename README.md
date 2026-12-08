@@ -42,8 +42,12 @@ docker compose up --build                                # Kong on localhost:800
 ADS isn't part of the quickstart (it needs an Axiomatics licence): point `pdp_url` at yours.
 `examples/admin-api.sh` does the same setup through Kong's Admin API, for Kong with a database.
 
-- **Kong:** open-source 3.9+, Kong Enterprise and Konnect (two files, public PDK only; Enterprise
-  and Konnect not yet tested).
+**With ADS included:** [examples/records-demo/](examples/records-demo/) is a complete demo with your
+ADS jar and licence: five users, a records API, and a policy that reads the user's role from the
+token and the record's owner from the API (what the earlier Kong demo showed).
+
+- **Kong:** 3.4 and later, open source and Enterprise (two files, public PDK only). Tested end to
+  end on open-source 3.4.2 and 3.9.4 and Kong Enterprise 3.7.1.4; Konnect not yet tested.
 - **Needs:** an ADS (XACML JSON `/authorize`, and `/authorization/constraints` for RAG) and callers
   with a JWT (RS256) from an issuer with a JWKS.
 - **Settings, defaults and assumptions:** [connector-settings.md](docs/spec/connector-settings.md),
@@ -103,6 +107,8 @@ name), `route`, `path` and only the path, query, header and body values you list
 ([attribute model section 9](docs/spec/attribute-model.md#9-plain-api-calls-v12)); credentials
 never. A plugin instance on one service replaces the global one entirely (Kong doesn't
 merge them): use it only for exceptions. Entra ID tokens: `identity_preset: entra`.
+`token_attribute: user.jwt` also sends the verified token itself, for ADS domains that read claims
+with ADS's JWT parser connector (off by default; the token is redacted in the decision log).
 
 ## What callers see
 
@@ -138,7 +144,8 @@ for the exact ADS requests and answers, `off`), shipped by Kong's log plugins (`
 - **What leaves Kong:** only what the attribute model and your settings list (no request bodies,
   headers or query strings unless listed; `Authorization`, `Proxy-Authorization` and `Cookie`
   never). `decision_log: full` writes ADS requests, which contain user ids, to Kong's logs: use it
-  for debugging, not by default.
+  for debugging, not by default. `token_attribute` sends the caller's token to ADS: set it only
+  when the ADS domain parses the token, and reach ADS over TLS.
 - **Request bodies** must fit in memory to be read (`KONG_NGINX_HTTP_CLIENT_BODY_BUFFER_SIZE`, 1m
   in the Docker image). A larger body can't be read: an MCP, A2A or model request is then refused
   (400), an API call is decided without its body fields.

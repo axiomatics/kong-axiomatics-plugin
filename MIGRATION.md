@@ -60,6 +60,7 @@ plugins:
 | `basic_http_auth`, `pdp_username`, `pdp_password` | `pdp_auth: basic`, `pdp_username`, `pdp_password`; also `header`, `client_credentials`, client certificates |
 | `token_header_name` (`Authorization`) | `token_header` (`Authorization`), `Bearer <token>` |
 | `claims_to_include` | `extra_claims`: claim path -> attribute (and type). 0.1 compared claim names exactly, so its default `.*` sent no claim. User, agent and scopes are sent as `user_id`, `agent_id`, `scopes` |
+| the token itself (in the later Kong demo, as `user.jwt`, for ADS's JWT parser connector) | `token_attribute: user.jwt` |
 | `url_parameter_matching`, `url_parameter_key` (never implemented) | `api_path_segments` (`{"2": "record_id"}`), or route templates (named groups in a regex route path) |
 
 ## What changes in behaviour

@@ -1,0 +1,39 @@
+/*
+ * The records demo's policy, in ALFA: the readable version of domain.yaml (which gen_domain.py
+ * generates as XACML, with the attribute connectors). GET on records: managers read every record;
+ * employees read their department's records and their own. Everything else is denied.
+ *
+ * From the Kong plugin: api.method, api.path, record.recordId and user.jwt (the verified token).
+ * From ADS's attribute connectors: user.uid, user.role, user.department (claims of user.jwt) and
+ * record.owner, record.department, record.status (the record, fetched by record.recordId).
+ */
+namespace demo {
+
+    import Attributes.*
+
+    attribute userJwt        { category = subjectCat   id = "user.jwt"          type = string }
+    attribute userUid        { category = subjectCat   id = "user.uid"          type = string }
+    attribute userRole       { category = subjectCat   id = "user.role"         type = string }
+    attribute userDepartment { category = subjectCat   id = "user.department"   type = string }
+    attribute apiMethod      { category = actionCat    id = "api.method"        type = string }
+    attribute apiPath        { category = resourceCat  id = "api.path"          type = string }
+    attribute recordId       { category = resourceCat  id = "record.recordId"   type = string }
+    attribute recordOwner    { category = resourceCat  id = "record.owner"      type = string }
+    attribute recordDept     { category = resourceCat  id = "record.department" type = string }
+
+    policy records {
+        apply denyUnlessPermit
+        rule managerReads {
+            permit
+            condition apiMethod == "GET" && userRole == "manager"
+        }
+        rule employeeReadsDepartment {
+            permit
+            condition apiMethod == "GET" && userRole == "employee" && stringAtLeastOneMemberOf(recordDept, userDepartment)
+        }
+        rule employeeReadsOwn {
+            permit
+            condition apiMethod == "GET" && userRole == "employee" && stringAtLeastOneMemberOf(recordOwner, userUid)
+        }
+    }
+}

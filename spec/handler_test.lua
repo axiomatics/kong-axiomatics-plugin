@@ -69,6 +69,16 @@ s = h.subject({ sub = "u1", cid = "okta-client", scp = { "a", "b" } }, conf())
 check("Okta agent from cid, scopes as a list", s.subject[2][2] == "okta-client" and #s.subject[3][2] == 2)
 s = h.subject({ sub = "x@clients", azp = "app" }, conf({ user_requires_claim = "scope" }))
 check("user_requires_claim: an app-only token has no user", s.subject[1][1] == "agent_id")
+check("no token attribute unless configured", #h.subject({ sub = "u1", client_id = "a" }, conf(), "tok").subject == 2)
+s = h.subject({ sub = "u1", client_id = "a" }, conf({ token_attribute = "user.jwt" }), "header.payload.sig")
+check("token_attribute sends the token", s.subject[3][1] == "user.jwt" and s.subject[3][2] == "header.payload.sig")
+local logged = h.redacted(conf({ token_attribute = "user.jwt" }),
+  { Request = { AccessSubject = { { Attribute = { { AttributeId = "user.jwt", Value = { "header.payload.sig" } },
+                                                 { AttributeId = "user_id", Value = { "u1" } } } } } } })
+check("the token is redacted in the decision log", logged.Request.AccessSubject[1].Attribute[1].Value[1] == "[redacted]"
+      and logged.Request.AccessSubject[1].Attribute[2].Value[1] == "u1")
+check("and in a CAQ request", h.redacted(conf({ token_attribute = "user.jwt" }),
+  { providedAttributes = { { attribute = "user.jwt", values = { "t" } } } }).providedAttributes[1].values[1] == "[redacted]")
 s = h.subject({ oid = "o1", azp = "app-1", scp = "Tools.Read", sub = "pairwise" }, conf({ identity_preset = "entra" }))
 check("entra: user is oid", s.subject[1][2] == "o1" and s.subject[2][2] == "app-1")
 check("entra: app-only has no user", h.subject({ oid = "sp1", appid = "app-1" }, conf({ identity_preset = "entra" })).subject[1][1] == "agent_id")

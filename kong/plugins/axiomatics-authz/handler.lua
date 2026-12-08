@@ -269,10 +269,24 @@ end
 
 ----------------------------------------------------------------------- decision log
 
+-- The request as logged: the token (token_attribute) replaced, in XACML and CAQ requests alike.
+local function redacted(conf, request)
+  if not conf.token_attribute or type(request) ~= "table" then return request end
+  local copy = json.decode(json.encode(request))
+  local function walk(node)
+    if type(node) ~= "table" then return end
+    if node.AttributeId == conf.token_attribute then node.Value = { "[redacted]" } end
+    if node.attribute == conf.token_attribute then node.values = { "[redacted]" } end
+    for _, v in pairs(node) do walk(v) end
+  end
+  walk(copy)
+  return copy
+end
+
 local function log_entry(conf, entry, request, status, response)
   if conf.decision_log == "off" then return end
   if conf.decision_log == "full" then
-    entry.request, entry.status, entry.response = request, status, response
+    entry.request, entry.status, entry.response = redacted(conf, request), status, response
   end
   local entries = kong.ctx.plugin.log or {}
   entries[#entries + 1] = entry
@@ -412,7 +426,7 @@ local CONVERT = { string = tostring, double = tonumber, integer = function(v) lo
                   boolean = function(v) if v == true or v == "true" then return true elseif v == false or v == "false" then return false end end }
 
 -- Token claims to subject and environment attributes, as ordered { name, value } lists.
-local function subject(claims, conf)
+local function subject(claims, conf, token)
   local p = conf.identity_preset == "entra" and ENTRA or
     { user = conf.user_claim, agents = conf.agent_claims, scopes = conf.scope_claims, requires = conf.user_requires_claim }
   local s, env = {}, {}
@@ -444,6 +458,7 @@ local function subject(claims, conf)
     if ty ~= "" and v ~= nil then v = CONVERT[ty] and CONVERT[ty](v) end
     if v ~= nil and name then s[#s + 1] = { name, v } end
   end
+  if conf.token_attribute and token then s[#s + 1] = { conf.token_attribute, token } end
   if present(claims.txn) then env[#env + 1] = { attr(conf, "transaction_id"), tostring(claims.txn) } end
   return { subject = s, environment = env, agent = agent, exp = claims.exp }
 end
@@ -760,7 +775,7 @@ function AxiomaticsAuthz:access(conf)
   if not token then return unauthorized("no bearer token") end
   local claims, err = verify(token, conf)
   if not claims then return unauthorized(err) end
-  local who = subject(claims, conf)
+  local who = subject(claims, conf, token)
   if #conf.allowed_clients > 0 and not contains(conf.allowed_clients, who.agent) then
     return unauthorized("client " .. tostring(who.agent) .. " not allowed")
   end
@@ -787,6 +802,6 @@ end
 AxiomaticsAuthz._test = { typed = typed, xacml = xacml, caq = caq, decisions = decisions, subject = subject,
                           kind_of = kind_of, modes_for = modes_for, parse_rpc = parse_rpc, replace_sse = replace_sse, json = json,
                           classify = classify, api_attr = api_attr, template = template, route_of = route_of,
-                          api_resource = api_resource }
+                          api_resource = api_resource, redacted = redacted }
 
 return AxiomaticsAuthz
