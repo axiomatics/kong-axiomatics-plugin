@@ -1,0 +1,81 @@
+# Section 2: who is calling. Every case is an MCP tools/call of `whoami` (no arguments), so the
+# subject and environment are all that differ.
+x-call: &call
+  kind: mcp-call
+  message: {jsonrpc: "2.0", id: 1, method: tools/call, params: {name: whoami, arguments: {}}}
+x-resource: &res {tool_name: [string, [whoami]]}
+x-action: &act {name: [string, [tool_invocation]]}
+
+cases:
+  - id: id-rfc9068-user
+    title: Generic OAuth, token issued for a user (authorization code)
+    input: {<<: *call, profile: rfc9068, claims: {sub: alice, client_id: travel-agent, scope: "flights.book payments.initiate"}}
+    expect:
+      - subject: {user_id: [string, [alice]], agent_id: [string, [travel-agent]], scopes: [string, [flights.book, payments.initiate]]}
+        action: *act
+        resource: *res
+
+  - id: id-rfc9068-client-credentials
+    title: Generic OAuth, client credentials (sub == client_id) - no user
+    input: {<<: *call, profile: rfc9068, claims: {sub: travel-agent, client_id: travel-agent, scope: reports.read}}
+    expect:
+      - subject: {agent_id: [string, [travel-agent]], scopes: [string, [reports.read]]}
+        action: *act
+        resource: *res
+
+  - id: id-rfc9068-scp-list
+    title: Generic OAuth with scopes as a list in `scp`
+    input: {<<: *call, profile: rfc9068, claims: {sub: alice, client_id: travel-agent, scp: [a.read, a.write]}}
+    expect:
+      - subject: {user_id: [string, [alice]], agent_id: [string, [travel-agent]], scopes: [string, [a.read, a.write]]}
+        action: *act
+        resource: *res
+
+  - id: id-rfc9068-delegation
+    title: Token exchange (RFC 8693) - only the outermost actor is sent
+    input: {<<: *call, profile: rfc9068, claims: {sub: alice, client_id: planner, act: {sub: travel-agent, act: {sub: older-agent}}}}
+    expect:
+      - subject: {user_id: [string, [alice]], agent_id: [string, [planner]], actor_id: [string, [travel-agent]]}
+        action: *act
+        resource: *res
+
+  - id: id-rfc9068-transaction
+    title: A transaction id goes to the environment
+    input: {<<: *call, profile: rfc9068, claims: {sub: alice, client_id: travel-agent, txn: tx-42}}
+    expect:
+      - subject: {user_id: [string, [alice]], agent_id: [string, [travel-agent]]}
+        action: *act
+        resource: *res
+        environment: {transaction_id: [string, [tx-42]]}
+
+  - id: id-entra-delegated
+    title: Entra delegated token - user from oid (not the pairwise sub), agent from azp
+    input: {<<: *call, profile: entra, claims: {sub: pairwise-xyz, oid: 85d45600-user, azp: app-agent-a, scp: "Tools.Read Funds.Transfer"}}
+    expect:
+      - subject: {user_id: [string, [85d45600-user]], agent_id: [string, [app-agent-a]], scopes: [string, [Funds.Transfer, Tools.Read]]}
+        action: *act
+        resource: *res
+
+  - id: id-entra-app-only
+    title: Entra app-only token (sub == oid == service principal, no scp) - no user
+    input: {<<: *call, profile: entra, claims: {sub: sp-1, oid: sp-1, azp: app-daemon, roles: [Reports.Read]}}
+    expect:
+      - subject: {agent_id: [string, [app-daemon]]}
+        action: *act
+        resource: *res
+
+  - id: id-entra-v1-appid
+    title: Entra v1 token - agent from appid when azp is absent
+    input: {<<: *call, profile: entra, claims: {oid: user-2, appid: app-v1, scp: Tools.Read}}
+    expect:
+      - subject: {user_id: [string, [user-2]], agent_id: [string, [app-v1]], scopes: [string, [Tools.Read]]}
+        action: *act
+        resource: *res
+
+  - id: id-entra-under-generic-rule
+    title: The same app-only Entra token under the generic profile would look like a user (why profiles exist)
+    input: {<<: *call, profile: rfc9068, claims: {sub: sp-1, oid: sp-1, azp: app-daemon}}
+    expect:
+      - subject: {user_id: [string, [sp-1]]}
+        action: *act
+        resource: *res

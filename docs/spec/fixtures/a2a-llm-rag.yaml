@@ -1,0 +1,128 @@
+# Sections 1 and 6: A2A, model calls, tools offered to and proposed by a model, retrieval (CAQ).
+x-subject: &subj {user_id: [string, [u-1]], agent_id: [string, [agent-a]], scopes: [string, [Funds.Transfer, Tools.Read]]}
+x-claims: &claims {oid: u-1, azp: agent-a, scp: "Tools.Read Funds.Transfer"}
+x-a2a: &a2a {name: [string, [a2a_invocation]]}
+
+cases:
+  # ------------------------------------------------------------------ A2A
+  - id: a2a-send-with-skill
+    title: message/send with a skill in the message metadata
+    input:
+      profile: entra
+      claims: *claims
+      kind: a2a
+      agent: billing-agent
+      message: {jsonrpc: "2.0", id: 1, method: message/send, params: {message: {role: user, parts: [{kind: text, text: refund 42}], metadata: {skill: refund}}}}
+    expect:
+      - {subject: *subj, action: *a2a, resource: {agent_name: [string, [billing-agent]], method: [string, [message/send]], skill: [string, [refund]]}}
+
+  - id: a2a-skill-id-key
+    title: the skill can also be named skillId
+    input:
+      profile: entra
+      claims: *claims
+      kind: a2a
+      agent: billing-agent
+      message: {jsonrpc: "2.0", id: 2, method: message/send, params: {message: {role: user, parts: [], metadata: {skillId: billing-inquiry}}}}
+    expect:
+      - {subject: *subj, action: *a2a, resource: {agent_name: [string, [billing-agent]], method: [string, [message/send]], skill: [string, [billing-inquiry]]}}
+
+  - id: a2a-no-skill
+    title: tasks/get - no message, no skill
+    input: {profile: entra, claims: *claims, kind: a2a, agent: billing-agent, message: {jsonrpc: "2.0", id: 3, method: tasks/get, params: {id: t1}}}
+    expect:
+      - {subject: *subj, action: *a2a, resource: {agent_name: [string, [billing-agent]], method: [string, [tasks/get]]}}
+
+  # ------------------------------------------------------------------ LLM
+  - id: llm-model
+    title: a model call - one llm_invocation decision on the model
+    input: {profile: entra, claims: *claims, kind: llm-model, request: {model: gpt-6-luna, input: hello}}
+    expect:
+      - {subject: *subj, action: {name: [string, [llm_invocation]]}, resource: {model: [string, [gpt-6-luna]]}}
+
+  - id: llm-tools-chat
+    title: tools offered in a Chat Completions request - one tool_visibility decision each
+    input:
+      profile: entra
+      claims: *claims
+      kind: llm-tools
+      request:
+        model: gpt-6-luna
+        messages: [{role: user, content: hi}]
+        tools:
+          - {type: function, function: {name: get_account_balance, parameters: {type: object, properties: {account_id: {type: string}}}}}
+          - {type: function, function: {name: transfer_funds, parameters: {type: object, properties: {amount: {type: number}}}}}
+    expect:
+      - {subject: *subj, action: {name: [string, [tool_visibility]]}, resource: {tool_name: [string, [get_account_balance]]}}
+      - {subject: *subj, action: {name: [string, [tool_visibility]]}, resource: {tool_name: [string, [transfer_funds]]}}
+
+  - id: llm-tools-responses
+    title: tools offered in a Responses request (flat function tools)
+    input:
+      profile: entra
+      claims: *claims
+      kind: llm-tools
+      request:
+        model: gpt-6-luna
+        input: hi
+        tools: [{type: function, name: whoami, parameters: {type: object, properties: {}}}]
+    expect:
+      - {subject: *subj, action: {name: [string, [tool_visibility]]}, resource: {tool_name: [string, [whoami]]}}
+
+  - id: llm-calls-responses-typed
+    title: a tool call the model proposes (Responses) - the integer 40 is typed by the offered tool's schema
+    input:
+      profile: entra
+      claims: *claims
+      kind: llm-calls
+      request: {model: gpt-6-luna, input: transfer 40, tools: [{type: function, name: transfer_funds, parameters: {type: object, properties: {amount: {type: number}, to_account: {type: string}}}}]}
+      response: {output: [{type: function_call, call_id: c1, name: transfer_funds, arguments: '{"amount":40,"to_account":"ACC-9"}'}]}
+    expect:
+      - {subject: *subj, action: {name: [string, [tool_invocation]]}, resource: {tool_name: [string, [transfer_funds]], amount: [double, [40.0]], to_account: [string, [ACC-9]]}}
+
+  - id: llm-calls-chat-two-calls
+    title: two tool calls proposed in one Chat Completions response - two decisions
+    input:
+      profile: entra
+      claims: *claims
+      kind: llm-calls
+      request: {model: gpt-6-luna, messages: [], tools: [{type: function, function: {name: get_account_balance, parameters: {type: object, properties: {account_id: {type: string}}}}}, {type: function, function: {name: whoami, parameters: {type: object, properties: {}}}}]}
+      response:
+        choices:
+          - message:
+              role: assistant
+              tool_calls:
+                - {id: c1, type: function, function: {name: get_account_balance, arguments: '{"account_id":"ACC-1"}'}}
+                - {id: c2, type: function, function: {name: whoami, arguments: '{}'}}
+    expect:
+      - {subject: *subj, action: {name: [string, [tool_invocation]]}, resource: {tool_name: [string, [get_account_balance]], account_id: [string, [ACC-1]]}}
+      - {subject: *subj, action: {name: [string, [tool_invocation]]}, resource: {tool_name: [string, [whoami]]}}
+
+  # ------------------------------------------------------------------ retrieval (CAQ)
+  - id: rag-caq-user
+    title: retrieval - the subject and the action name are provided; document attributes stay unbound
+    input: {profile: entra, claims: *claims, kind: retrieval}
+    expect_caq:
+      providedAttributes:
+        - {attribute: user_id, values: [u-1]}
+        - {attribute: agent_id, values: [agent-a]}
+        - {attribute: scopes, values: [Tools.Read, Funds.Transfer]}
+        - {attribute: name, values: [retrieval]}
+      mockedAttributes: []
+      pdpDecisionSet: [PERMIT]
+      excludeIndeterminate: false
+      contextType: NONE
+
+  - id: rag-caq-transaction
+    title: retrieval - environment attributes are provided too
+    input: {profile: rfc9068, claims: {sub: alice, client_id: travel-agent, txn: tx-7}, kind: retrieval}
+    expect_caq:
+      providedAttributes:
+        - {attribute: user_id, values: [alice]}
+        - {attribute: agent_id, values: [travel-agent]}
+        - {attribute: transaction_id, values: [tx-7]}
+        - {attribute: name, values: [retrieval]}
+      mockedAttributes: []
+      pdpDecisionSet: [PERMIT]
+      excludeIndeterminate: false
+      contextType: NONE

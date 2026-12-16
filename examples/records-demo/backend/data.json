@@ -1,0 +1,152 @@
+{
+ "records": {
+  "123": {
+   "id": 123,
+   "department": "Sales",
+   "owner": "Alice",
+   "status": "draft"
+  },
+  "124": {
+   "id": 124,
+   "department": "Engineering",
+   "owner": "Bob",
+   "status": "final"
+  },
+  "125": {
+   "id": 125,
+   "department": "Engineering",
+   "owner": "Carol",
+   "status": "draft"
+  },
+  "126": {
+   "id": 126,
+   "department": "Engineering",
+   "owner": "Dan",
+   "status": "final"
+  },
+  "127": {
+   "id": 127,
+   "department": "Sales",
+   "owner": "Elena",
+   "status": "draft"
+  },
+  "128": {
+   "id": 128,
+   "department": "Sales",
+   "owner": "Alice",
+   "status": "final"
+  },
+  "129": {
+   "id": 129,
+   "department": "Sales",
+   "owner": "Bob",
+   "status": "draft"
+  },
+  "130": {
+   "id": 130,
+   "department": "Engineering",
+   "owner": "Carol",
+   "status": "final"
+  },
+  "131": {
+   "id": 131,
+   "department": "Finance",
+   "owner": "Dan",
+   "status": "draft"
+  },
+  "132": {
+   "id": 132,
+   "department": "Finance",
+   "owner": "Elena",
+   "status": "final"
+  },
+  "133": {
+   "id": 133,
+   "department": "Sales",
+   "owner": "Alice",
+   "status": "draft"
+  },
+  "134": {
+   "id": 134,
+   "department": "Sales",
+   "owner": "Bob",
+   "status": "final"
+  },
+  "135": {
+   "id": 135,
+   "department": "Engineering",
+   "owner": "Carol",
+   "status": "draft"
+  },
+  "136": {
+   "id": 136,
+   "department": "Finance",
+   "owner": "Dan",
+   "status": "final"
+  },
+  "137": {
+   "id": 137,
+   "department": "Finance",
+   "owner": "Elena",
+   "status": "draft"
+  },
+  "138": {
+   "id": 138,
+   "department": "Sales",
+   "owner": "Alice",
+   "status": "final"
+  },
+  "139": {
+   "id": 139,
+   "department": "Sales",
+   "owner": "Bob",
+   "status": "draft"
+  },
+  "140": {
+   "id": 140,
+   "department": "Engineering",
+   "owner": "Carol",
+   "status": "final"
+  },
+  "141": {
+   "id": 141,
+   "department": "Finance",
+   "owner": "Dan",
+   "status": "draft"
+  },
+  "142": {
+   "id": 142,
+   "department": "Finance",
+   "owner": "Elena",
+   "status": "final"
+  },
+  "143": {
+   "id": 143,
+   "department": "Sales",
+   "owner": "Alice",
+   "status": "draft"
+  }
+ },
+ "users": {
+  "Alice": {
+   "role": "manager",
+   "department": "Sales"
+  },
+  "Bob": {
+   "role": "employee",
+   "department": "Sales"
+  },
+  "Carol": {
+   "role": "employee",
+   "department": "Engineering"
+  },
+  "Dan": {
+   "role": "employee",
+   "department": "Finance"
+  },
+  "Elena": {
+   "role": "employee",
+   "department": "Finance"
+  }
+ }
+}

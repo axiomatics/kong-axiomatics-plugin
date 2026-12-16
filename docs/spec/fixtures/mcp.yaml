@@ -1,0 +1,105 @@
+# Sections 1, 3, 4: MCP tool visibility and invocation, arguments and their types.
+x-subject: &subj {user_id: [string, [u-1]], agent_id: [string, [agent-a]], scopes: [string, [Funds.Transfer, Tools.Read]]}
+x-claims: &claims {oid: u-1, azp: agent-a, scp: "Tools.Read Funds.Transfer"}
+x-invoke: &invoke {name: [string, [tool_invocation]]}
+
+cases:
+  - id: mcp-list-batch
+    title: tools/list - one tool_visibility decision per tool
+    input:
+      profile: entra
+      claims: *claims
+      kind: mcp-list
+      tools: [{name: get_account_balance}, {name: transfer_funds}, {name: whoami}]
+    expect:
+      - {subject: *subj, action: {name: [string, [tool_visibility]]}, resource: {tool_name: [string, [get_account_balance]]}}
+      - {subject: *subj, action: {name: [string, [tool_visibility]]}, resource: {tool_name: [string, [transfer_funds]]}}
+      - {subject: *subj, action: {name: [string, [tool_visibility]]}, resource: {tool_name: [string, [whoami]]}}
+
+  - id: mcp-list-single
+    title: tools/list with one tool - still one decision
+    input: {profile: entra, claims: *claims, kind: mcp-list, tools: [{name: search_docs}]}
+    expect:
+      - {subject: *subj, action: {name: [string, [tool_visibility]]}, resource: {tool_name: [string, [search_docs]]}}
+
+  - id: mcp-call-string-arg
+    title: tools/call - arguments become resource attributes
+    input:
+      profile: entra
+      claims: *claims
+      kind: mcp-call
+      message: {jsonrpc: "2.0", id: 2, method: tools/call, params: {name: get_account_balance, arguments: {account_id: ACC-001}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [get_account_balance]], account_id: [string, [ACC-001]]}}
+
+  - id: mcp-call-number-typed-by-schema
+    title: tools/call - JSON 40 for a parameter typed number is sent as double 40.0
+    input:
+      profile: entra
+      claims: *claims
+      kind: mcp-call
+      schema: {amount: number, to_account: string}
+      message: {jsonrpc: "2.0", id: 3, method: tools/call, params: {name: transfer_funds, arguments: {amount: 40, to_account: ACC-9}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [transfer_funds]], amount: [double, [40.0]], to_account: [string, [ACC-9]]}}
+
+  - id: mcp-call-number-without-schema
+    title: tools/call - a number not declared integer is sent as double (JSON 40 becomes 40.0)
+    input:
+      profile: entra
+      claims: *claims
+      kind: mcp-call
+      message: {jsonrpc: "2.0", id: 4, method: tools/call, params: {name: transfer_funds, arguments: {amount: 40, to_account: ACC-9}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [transfer_funds]], amount: [double, [40.0]], to_account: [string, [ACC-9]]}}
+
+  - id: mcp-call-double-without-schema
+    title: tools/call - 40.0 is a double even without a schema
+    input:
+      profile: entra
+      claims: *claims
+      kind: mcp-call
+      message: {jsonrpc: "2.0", id: 5, method: tools/call, params: {name: transfer_funds, arguments: {amount: 40.0}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [transfer_funds]], amount: [double, [40.0]]}}
+
+  - id: mcp-call-integer-typed-by-schema
+    title: tools/call - a whole 3.0 for a parameter declared integer (schema or settings) is sent as integer 3
+    input:
+      profile: entra
+      claims: *claims
+      kind: mcp-call
+      schema: {seconds: integer}
+      message: {jsonrpc: "2.0", id: 6, method: tools/call, params: {name: long_task, arguments: {seconds: 3.0}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [long_task]], seconds: [integer, [3]]}}
+
+  - id: mcp-call-boolean-and-list
+    title: tools/call - booleans and same-kind lists keep their type
+    input:
+      profile: entra
+      claims: *claims
+      kind: mcp-call
+      message: {jsonrpc: "2.0", id: 7, method: tools/call, params: {name: export, arguments: {include_closed: true, regions: [eu, us]}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [export]], include_closed: [boolean, [true]], regions: [string, [eu, us]]}}
+
+  - id: mcp-call-identifier-wins
+    title: tools/call - an argument named tool_name can't impersonate another tool
+    input:
+      profile: entra
+      claims: *claims
+      kind: mcp-call
+      message: {jsonrpc: "2.0", id: 8, method: tools/call, params: {name: get_account_balance, arguments: {tool_name: transfer_funds, account_id: A}}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [get_account_balance]], account_id: [string, [A]]}}
+
+  - id: mcp-call-no-arguments
+    title: tools/call - no arguments field at all
+    input:
+      profile: entra
+      claims: *claims
+      kind: mcp-call
+      message: {jsonrpc: "2.0", id: 9, method: tools/call, params: {name: whoami}}
+    expect:
+      - {subject: *subj, action: *invoke, resource: {tool_name: [string, [whoami]]}}

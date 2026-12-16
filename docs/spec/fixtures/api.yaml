@@ -1,0 +1,176 @@
+# Section 9: plain API calls (api_invocation), and how a request is classified on a service that
+# carries both API and AI traffic.
+x-subject: &subj {user_id: [string, [alice]], agent_id: [string, [orders-app]], scopes: [string, [orders.read, orders.write]]}
+x-claims: &claims {sub: alice, client_id: orders-app, scope: "orders.read orders.write"}
+
+cases:
+  - id: api-get-path-params
+    title: GET on a route template - method, api_name, route, path and the path parameter (path_ prefix keeps `id` clear of ALFA keywords)
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      api: {name: orders, route: "/orders/{id}"}
+      request: {method: GET, path: /orders/42}
+    expect:
+      - subject: *subj
+        action: {name: [string, [api_invocation]], method: [string, [GET]]}
+        resource: {api_name: [string, [orders]], route: [string, ["/orders/{id}"]], path: [string, [/orders/42]], path_id: [string, ["42"]]}
+
+  - id: api-path-segments
+    title: no route template - api_path_segments names a segment by position (1 = first)
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      api: {name: reports}
+      request: {method: GET, path: /reports/2026/q3}
+      settings: {api_path_segments: {"2": year, "9": missing}}
+    expect:
+      - subject: *subj
+        action: {name: [string, [api_invocation]], method: [string, [GET]]}
+        resource: {api_name: [string, [reports]], path: [string, [/reports/2026/q3]], path_year: [string, ["2026"]]}
+
+  - id: api-query-parameters
+    title: listed query parameters only; always strings; repeated ones a list; other characters in a name become _
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      api: {name: orders}
+      request:
+        method: GET
+        path: /orders
+        query: {status: [open, late], limit: "10", "page[size]": "50", secret: x}
+      settings: {api_query_parameters: [status, limit, "page[size]", region]}
+    expect:
+      - subject: *subj
+        action: {name: [string, [api_invocation]], method: [string, [GET]]}
+        resource:
+          api_name: [string, [orders]]
+          path: [string, [/orders]]
+          query_status: [string, [late, open]]
+          query_limit: [string, ["10"]]
+          query_page_size_: [string, ["50"]]
+
+  - id: api-headers-no-credentials
+    title: listed headers, lower case with - as _; credentials are never sent even when listed
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      api: {name: orders}
+      request:
+        method: GET
+        path: /orders
+        headers: {X-Tenant: acme, Authorization: Bearer abc, Cookie: s=1, X-Other: no}
+      settings: {api_headers: [x-tenant, Authorization, Cookie]}
+    expect:
+      - subject: *subj
+        action: {name: [string, [api_invocation]], method: [string, [GET]]}
+        resource: {api_name: [string, [orders]], path: [string, [/orders]], header_x_tenant: [string, [acme]]}
+
+  - id: api-post-body-fields
+    title: JSON body fields by dotted path, typed like tool arguments; objects and missing fields are left out
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      api: {name: orders, route: /orders}
+      request:
+        method: POST
+        path: /orders
+        body: {order: {total: 250, currency: EUR}, priority: true, tags: [eu, b2b], customer: {id: c1}}
+      settings: {api_body_fields: [order.total, order.currency, priority, tags, customer, missing.field]}
+    expect:
+      - subject: *subj
+        action: {name: [string, [api_invocation]], method: [string, [POST]]}
+        resource:
+          api_name: [string, [orders]]
+          route: [string, [/orders]]
+          path: [string, [/orders]]
+          body_order_total: [double, [250.0]]
+          body_order_currency: [string, [EUR]]
+          body_priority: [boolean, [true]]
+          body_tags: [string, [b2b, eu]]
+
+  - id: api-actions-mapping
+    title: api_actions sends a business term as method; an unmapped method is sent as is; api_name overridden
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      api: {name: orders-v2, route: "/orders/{id}"}
+      request: {method: DELETE, path: /orders/42}
+      settings: {api_actions: {GET: view, DELETE: delete}, api_name: orders}
+    expect:
+      - subject: *subj
+        action: {name: [string, [api_invocation]], method: [string, [delete]]}
+        resource: {api_name: [string, [orders]], route: [string, ["/orders/{id}"]], path: [string, [/orders/42]], path_id: [string, ["42"]]}
+
+  - id: api-names-old-kong
+    title: the old kong-axiomatics-plugin's attributes, by configuration alone
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      api: {name: records}
+      request: {method: GET, path: /records, query: {id: "7"}}
+      settings:
+        api_actions: {GET: view}
+        api_query_parameters: [id]
+        attribute_names: {method: axiomatics.demo.actionId, path: axiomatics.demo.resourceType, query_id: axiomatics.demo.record.recordId}
+    expect:
+      - subject: *subj
+        action: {name: [string, [api_invocation]], axiomatics.demo.actionId: [string, [view]]}
+        resource: {api_name: [string, [records]], axiomatics.demo.resourceType: [string, [/records]], axiomatics.demo.record.recordId: [string, ["7"]]}
+
+  # ------------------------------------------------------------------ classification
+  - id: api-and-llm-json-body
+    title: modes llm + api - a JSON body without model and messages/input is an API call
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      modes: [llm, api]
+      api: {name: shop}
+      request: {method: POST, path: /orders, body: {customer: c1, model: x-200}}
+    expect:
+      - subject: *subj
+        action: {name: [string, [api_invocation]], method: [string, [POST]]}
+        resource: {api_name: [string, [shop]], path: [string, [/orders]]}
+
+  - id: api-and-llm-model-call
+    title: modes llm + api - model and messages make it a model call
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      modes: [llm, api]
+      api: {name: shop}
+      request: {method: POST, path: /v1/chat/completions, body: {model: gpt-6-luna, messages: [{role: user, content: hi}]}}
+    expect:
+      - {subject: *subj, action: {name: [string, [llm_invocation]]}, resource: {model: [string, [gpt-6-luna]]}}
+
+  - id: api-and-mcp-json-rpc
+    title: modes mcp + api - a JSON-RPC tools/call is still an MCP call
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      modes: [mcp, api]
+      api: {name: shop}
+      request: {method: POST, path: /mcp, body: {jsonrpc: "2.0", id: 1, method: tools/call, params: {name: get_order, arguments: {order_id: o-1}}}}
+    expect:
+      - {subject: *subj, action: {name: [string, [tool_invocation]]}, resource: {tool_name: [string, [get_order]], order_id: [string, [o-1]]}}
+
+  - id: api-not-in-modes
+    title: modes llm only - a GET is not an API call, so ADS isn't asked (it passes undecided, as before api mode)
+    input:
+      profile: rfc9068
+      claims: *claims
+      kind: api
+      modes: [llm]
+      api: {name: shop}
+      request: {method: GET, path: /orders}
+    expect: []
