@@ -176,9 +176,11 @@ local function decisions(response, resources)
     return out
   end
   for i, r in ipairs(resources) do
-    for _, res in ipairs(results) do
-      if echoes(res, r[1] and r[1][2]) then out[i] = decision(res); break end
+    local found
+    for _, res in ipairs(results) do  -- an identifier listed twice: Permit only if all its results are
+      if (found == nil or found == "Permit") and echoes(res, r[1] and r[1][2]) then found = decision(res) end
     end
+    out[i] = found or out[i]
   end
   return out
 end
@@ -465,24 +467,56 @@ end
 
 ----------------------------------------------------------------------- MCP
 
--- A JSON-RPC message in a body: plain JSON, or the first data: line of server-sent events.
-local function parse_rpc(body)
-  if not body or body == "" then return nil end
-  local doc = json.decode(body)
-  if doc ~= nil then return doc, false end
-  for line in body:gmatch("[^\r\n]+") do
-    if line:sub(1, 5) == "data:" then return json.decode(line:sub(6)), true end
-  end
-  return nil
+-- One message of a tools/list answer with its tools filtered by keep(tools). Returns the message and
+-- whether it changed, or nil when it can't be read as one (a batch, tools that aren't a list).
+local function filter_message(doc, keep)
+  if type(doc) ~= "table" or is_array(doc) then return nil end
+  local tools = type(doc.result) == "table" and doc.result.tools
+  if not tools then return doc, false end  -- a notification, a server request, an error
+  if type(tools) ~= "table" or (next(tools) ~= nil and not is_array(tools)) then return nil end
+  doc.result.tools = keep(tools)
+  return doc, true
 end
 
-local function replace_sse(body, message)
-  local done = false
-  return (body:gsub("data:[^\r\n]*", function()
-    if done then return nil end
-    done = true
-    return "data: " .. message
-  end))
+-- A tools/list answer, JSON or server-sent events, with every tool list in it filtered. An event
+-- stream may hold other messages and empty events before the list, and an event's data may span
+-- lines. Returns nil when any message can't be read, so no list gets through unfiltered. Event ids
+-- are left out: the answer is complete, and resuming the stream (GET) would return it unfiltered.
+local function filter_tools(body, keep)
+  body = body:gsub("^\239\187\191", "")  -- byte order mark
+  local doc = json.decode(body)
+  if doc ~= nil then
+    local message, changed = filter_message(doc, keep)
+    return message and (changed and encode(message) or body)
+  end
+  local out, data, first, readable = {}, {}, nil, true
+  local function dispatch()
+    local text = table.concat(data, "\n")
+    if text:match("%S") then
+      local message, changed = filter_message(json.decode(text), keep)
+      if not message then readable = false; return end
+      out[first] = "data: " .. (changed and encode(message) or text:gsub("\n", "\ndata: ")) .. "\n"
+    elseif first then
+      out[first] = "data:\n"
+    end
+    data, first = {}, nil
+  end
+  for line, eol in body:gmatch("([^\r\n]*)(\r?\n?)") do
+    local field, value = line:match("^([^:]*):? ?(.*)$")
+    if line == "" then
+      dispatch()
+      if not readable then return nil end
+      out[#out + 1] = eol
+    elseif field == "data" then
+      data[#data + 1] = value
+      if not first then out[#out + 1] = ""; first = #out end
+    elseif field == "" or field == "event" or field == "retry" then
+      out[#out + 1] = line .. eol
+    elseif field ~= "id" then
+      return nil  -- neither JSON nor server-sent events
+    end
+  end
+  return table.concat(out)
 end
 
 local HOP = { ["host"] = true, ["content-length"] = true, ["connection"] = true, ["keep-alive"] = true,
@@ -511,18 +545,25 @@ local function tools_list(conf, who, raw)
     if not HOP[k:lower()] then out[k] = v end
   end
   local body = res.body or ""
-  local rpc, sse = parse_rpc(body)
-  local tools = res.status == 200 and type(rpc) == "table" and type(rpc.result) == "table" and rpc.result.tools
-  if type(tools) == "table" and #tools > 0 then
-    local resources = {}
-    for i, t in ipairs(tools) do resources[i] = { { attr(conf, "tool_name"), t.name } } end
-    local d = decide(conf, who, "tool_visibility", resources)
-    local kept = array()
-    for i, t in ipairs(tools) do
+  if res.status < 200 or res.status > 299 or not body:match("%S") then
+    return kong.response.exit(res.status, body, out)  -- an error or nothing: no list
+  end
+  body = filter_tools(body, function(tools)
+    local named, resources, kept = {}, {}, array()
+    for _, t in ipairs(tools) do  -- a tool without a name can't be decided on: left out
+      if type(t) == "table" and type(t.name) == "string" then
+        named[#named + 1], resources[#resources + 1] = t, { { attr(conf, "tool_name"), t.name } }
+      end
+    end
+    local d = #named > 0 and decide(conf, who, "tool_visibility", resources)
+    for i, t in ipairs(named) do
       if d[i] == "Permit" then kept[#kept + 1] = t end
     end
-    rpc.result.tools = kept
-    body = sse and replace_sse(body, encode(rpc)) or encode(rpc)
+    return kept
+  end)
+  if not body then
+    kong.log.err("tools/list: the MCP server's answer can't be read, so it can't be filtered; refused")
+    return respond(502, { message = "An invalid response was received from the upstream server" })
   end
   return kong.response.exit(res.status, body, out)
 end
@@ -800,7 +841,7 @@ end
 
 -- For unit tests (spec/handler_test.lua): the pure parts.
 AxiomaticsAuthz._test = { typed = typed, xacml = xacml, caq = caq, decisions = decisions, subject = subject,
-                          kind_of = kind_of, modes_for = modes_for, parse_rpc = parse_rpc, replace_sse = replace_sse, json = json,
+                          kind_of = kind_of, modes_for = modes_for, filter_tools = filter_tools, json = json,
                           classify = classify, api_attr = api_attr, template = template, route_of = route_of,
                           api_resource = api_resource, redacted = redacted }
 

@@ -53,6 +53,12 @@ local answer = json.decode([[{"Response":[
   {"Decision":"Permit","Category":[{"CategoryId":"x","Attribute":[{"AttributeId":"tool_name","Value":["a"]}]}]}]}]])
 local d = h.decisions(answer, resources)
 check("batch decisions map back by identifier", d[1] == "Permit" and d[2] == "Deny")
+local twice = { { { "tool_name", "x" } }, { { "tool_name", "x" } } }
+local function both(a, b) return h.decisions({ Response = {
+  { Decision = a, Category = { { Attribute = { { AttributeId = "tool_name", Value = "x" } } } } },
+  { Decision = b, Category = { { Attribute = { { AttributeId = "tool_name", Value = "x" } } } } } } }, twice) end
+check("an identifier listed twice needs a Permit for both", both("Permit", "Deny")[1] == "Deny" and both("Permit", "Deny")[2] == "Deny"
+      and both("Deny", "Permit")[2] == "Deny" and both("Permit", "Permit")[2] == "Permit")
 check("no answer is Indeterminate", h.decisions(nil, resources)[2] == "Indeterminate")
 check("unknown decision is Indeterminate", h.decisions({ Response = { { Decision = "Maybe" } } }, { resources[1] })[1] == "Indeterminate")
 check("a Permit with obligations is a deny",
@@ -186,11 +192,36 @@ check("api-names-old-kong", a["axiomatics.demo.actionId"][2][1] == "view" and a[
       and a["axiomatics.demo.record.recordId"][2][1] == "7" and a.path == nil and a.query_id == nil)
 check("older PDP answer format (Response.Decision)", h.decisions({ Response = { Decision = "Permit" } }, { resources[1] })[1] == "Permit")
 
--- JSON-RPC framing
-local sse = 'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[]}}\n\n'
-local rpc, is_sse = h.parse_rpc(sse)
-check("SSE parsed", is_sse and rpc.id == 1)
-check("SSE framing kept", h.replace_sse(sse, '{"x":1}') == 'event: message\ndata: {"x":1}\n\n')
+-- tools/list answers: every list in the answer is filtered, and what can't be read is refused
+local function keep(tools)  -- permits everything but "secret"
+  local kept = {}
+  for _, x in ipairs(tools) do if x.name ~= "secret" then kept[#kept + 1] = x end end
+  return setmetatable(kept, json.array_mt)
+end
+local LIST = '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"ok"},{"name":"secret"}]}}'
+local function hidden(body) local out = h.filter_tools(body, keep); return out and out:find('"ok"', 1, true) and not out:find("secret", 1, true) end
+check("JSON list filtered", hidden(LIST) and json.decode(h.filter_tools(LIST, keep)).id == 1)
+check("SSE list filtered, framing kept", hidden("event: message\ndata: " .. LIST .. "\n\n")
+      and h.filter_tools("event: message\ndata: " .. LIST .. "\n\n", keep):match("^event: message\ndata: {[^\n]*}\n\n$"))
+local note = '{"jsonrpc":"2.0","method":"notifications/message","params":{"n":12345678901234567890}}'
+local out = h.filter_tools("data: " .. note .. "\n\ndata: " .. LIST .. "\n\n", keep)
+check("SSE: a notification before the list", hidden("data: " .. note .. "\n\ndata: " .. LIST .. "\n\n") and out:find(note, 1, true))
+out = h.filter_tools("id: 7\nretry: 10\ndata:\n\nid: 8\ndata: " .. LIST .. "\n\n", keep)
+check("SSE: an empty event before the list; event ids left out", out and out:find('"ok"', 1, true) and not out:find("secret", 1, true)
+      and not out:find("id: ", 1, true) and out:find("retry: 10", 1, true))
+check("SSE: a list in each of two events", hidden("data: " .. LIST .. "\n\ndata: " .. LIST .. "\n\n"))
+check("SSE: a list over several data lines", hidden("data: " .. LIST:gsub('"result":', '\ndata: "result":') .. "\n\n"))
+check("SSE: CRLF, CR, a comment, no space, no final blank line", hidden(": hi\r\ndata:" .. LIST .. "\r\n\r\n")
+      and hidden("data: " .. LIST .. "\r\r") and hidden("data: " .. LIST))
+check("a byte order mark", hidden("\239\187\191" .. LIST))
+for name, bad in pairs({ ["a batch"] = "[" .. LIST .. "]", ["not JSON"] = "data: {oops\n\n", ["HTML"] = "<html>secret</html>",
+                         ["a good list, then not JSON"] = "data: " .. LIST .. "\n\ndata: {oops\n\n", ["compressed"] = "\31\139\8secret",
+                         ["tools as an object"] = '{"id":1,"result":{"tools":{"a":{"name":"secret"}}}}', ["null"] = "null" }) do
+  check("refused: " .. name, h.filter_tools(bad, keep) == nil)
+end
+local err = '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"x"}}'
+check("a JSON-RPC error passes unchanged", h.filter_tools(err, keep) == err)
+check("an empty list stays a list", h.filter_tools('{"id":1,"result":{"tools":[]}}', keep):find('"tools":[]', 1, true))
 check("decoded empty array stays an array", json.encode(json.decode('{"a":[]}')) == '{"a":[]}')
 
 print(string.format("%d passed, %d failed", passed, failed))

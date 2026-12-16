@@ -220,8 +220,9 @@ hold, unless said otherwise.
    buffer). Other methods (`GET` for MCP streams and A2A agent cards, `DELETE` for MCP sessions)
    need a valid token but get no ADS decision.
 2. MCP uses streamable HTTP with one JSON-RPC message per request. JSON-RPC batches are refused.
-3. `tools/list` answers come as JSON or as server-sent events with the message in the first `data:`
-   line. Kong fetches that answer itself (see its README); Gravitee collects the streamed answer.
+3. `tools/list` answers come as JSON or as server-sent events. Kong fetches that answer itself (see
+   its README), filters every tool list in it, whatever else the stream holds, and refuses an answer
+   it can't read (502). Gravitee collects the streamed answer.
 4. A2A is JSON-RPC (A2A 0.3 or 1.0); the HTTP+JSON binding isn't covered. The skill, if any, is in
    the message's metadata; without one the call is decided on agent and method only.
 5. Model APIs are OpenAI-compatible (Chat Completions, Responses; Anthropic Messages works too):
