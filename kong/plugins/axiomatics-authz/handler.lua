@@ -1,6 +1,6 @@
--- Axiomatics authorization for MCP, A2A, LLM and plain API traffic on Kong Gateway (open source 3.9; public PDK
--- only, so the same code is meant for Kong Enterprise and Konnect). Settings and assumptions:
--- spec/connector-settings.md. ADS requests: spec/attribute-model.md.
+-- Axiomatics authorization for MCP, A2A, LLM and plain API traffic on Kong Gateway (3.4+, open source
+-- and Enterprise; public PDK only, so the same code is meant for Konnect). Settings and assumptions:
+-- docs/spec/connector-settings.md. ADS requests: docs/spec/attribute-model.md.
 --
 --   MCP  tools/call: tool_invocation on the tool and its arguments; retrieval tools also get the
 --        caller's ADS filter in params._meta. A deny is a tool result with isError.
@@ -205,7 +205,7 @@ end
 local function ads_options(conf, body)
   local headers = { ["Content-Type"] = "application/json", ["Accept"] = "application/json" }
   if conf.pdp_auth == "basic" then
-    headers["Authorization"] = "Basic " .. ngx.encode_base64(conf.pdp_username .. ":" .. (conf.pdp_password or ""))
+    headers["Authorization"] = "Basic " .. ngx.encode_base64(conf.pdp_username .. ":" .. conf.pdp_password)
   elseif conf.pdp_auth == "header" then
     headers[conf.pdp_header_name] = conf.pdp_header_value
   elseif conf.pdp_auth == "client_credentials" then
@@ -738,7 +738,7 @@ local function modes_for(conf, tags)
   return #tagged > 0 and tagged or conf.modes
 end
 
--- Which kind of traffic a request body is (spec/connector-settings.md, "What the service carries").
+-- Which kind of traffic a request body is (docs/spec/connector-settings.md, "What the service carries").
 local function kind_of(body)
   if type(body) ~= "table" or is_array(body) then return nil end
   if body.jsonrpc == nil then return "llm" end

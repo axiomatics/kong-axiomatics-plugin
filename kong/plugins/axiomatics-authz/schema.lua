@@ -1,5 +1,5 @@
 -- Settings of the axiomatics-authz plugin. The same settings, names and defaults as every Axiomatics
--- gateway plugin: spec/connector-settings.md.
+-- gateway plugin: docs/spec/connector-settings.md.
 local typedefs = require "kong.db.schema.typedefs"
 
 local function strings(default) return { type = "array", elements = { type = "string" }, default = default or {} } end
@@ -64,7 +64,7 @@ return {
           -- domains that read claims with ADS's JWT parser connector. Off by default: it is a credential.
           { token_attribute = { type = "string" } },
 
-          -- Names sent to ADS: only the ones to change (defaults: spec/attribute-model.md).
+          -- Names sent to ADS: only the ones to change (defaults: docs/spec/attribute-model.md).
           { attribute_names = { type = "map", keys = { type = "string" }, values = { type = "string" }, default = {} } },
           { action_names = { type = "map", keys = { type = "string" }, values = { type = "string" }, default = {} } },
           { action_attribute = { type = "string", default = "name" } },
@@ -93,6 +93,7 @@ return {
         },
         entity_checks = {
           when("pdp_auth", "basic", "pdp_username"),
+          when("pdp_auth", "basic", "pdp_password"),
           when("pdp_auth", "header", "pdp_header_name"),
           when("pdp_auth", "header", "pdp_header_value"),
           when("pdp_auth", "client_credentials", "pdp_token_url"),

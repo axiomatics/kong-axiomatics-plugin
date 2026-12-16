@@ -1,4 +1,4 @@
--- luacheck settings for the Kong plugin (ci/scan-local.sh runs luacheck on kong/ and spec/).
+-- luacheck settings for the plugin: luacheck kong spec (CI runs the same).
 std = "ngx_lua"
 globals = { "kong" }
 max_line_length = false

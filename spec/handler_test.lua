@@ -1,5 +1,5 @@
 -- Unit tests for the plugin's pure parts (no Kong running): value typing, XACML encoding, decision
--- mapping, identity mapping, request kinds and classification, plain API calls, SSE framing. Run with gateways/kong/test-plugin.sh.
+-- mapping, identity mapping, request kinds and classification, plain API calls, SSE framing. Run with ./test.sh.
 package.path = "/opt/axio/?.lua;" .. package.path
 local h = require("kong.plugins.axiomatics-authz.handler")._test
 local json = h.json
@@ -19,7 +19,7 @@ local function conf(over)
   return c
 end
 
--- values: numbers are double unless configured integer (spec/connector-settings.md)
+-- values: numbers are double unless configured integer (docs/spec/connector-settings.md)
 local t, v = h.typed(40, false)
 check("a number is a double", t == "double" and v[1] == 40)
 check("a configured integer", h.typed(40, true) == "integer")
@@ -111,7 +111,7 @@ local m = h.modes_for({ modes = all, service_tag = "axiomatics" }, { "x", "axiom
 check("service_tag: <tag>-mcp narrows to mcp", #m == 1 and m[1] == "mcp")
 check("service_tag: unknown suffix ignored", h.modes_for({ modes = all, service_tag = "axiomatics" }, { "axiomatics-foo" }) == nil)
 
--- classification among the service's modes (spec section 9; the fixtures in spec/fixtures/api.yaml)
+-- classification among the service's modes (attribute model section 9; the fixtures in docs/spec/fixtures/api.yaml)
 local function cls(body, modes) return h.classify(body and json.decode(body), modes) end
 check("llm + api: JSON without model and messages is an API call", cls('{"customer":"c1","model":"x-200"}', { "llm", "api" }) == "api")
 check("llm + api: model and messages is a model call", cls('{"model":"m","messages":[]}', { "llm", "api" }) == "llm")
